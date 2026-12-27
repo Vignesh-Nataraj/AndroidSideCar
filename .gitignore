@@ -1,0 +1,17 @@
+.DS_Store
+.cache/
+**/.gradle/
+**/build/
+mac/.build/
+mac/.swiftpm/
+android/local.properties
+.idea/
+*.iml
+*.log
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

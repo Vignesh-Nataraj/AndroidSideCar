@@ -1,0 +1,85 @@
+import SwiftUI
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Task { @MainActor in
+            await Host.shared.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+@main
+struct AndroidSideCarApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var host = Host.shared
+    @State private var autoStarted = false
+    var body: some Scene {
+        WindowGroup("AndroidSideCar") {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable().interpolation(.high)
+                        .frame(width: 58, height: 58)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AndroidSideCar").font(.largeTitle.bold())
+                        Text("Extend your Mac desktop to an Android tablet.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Divider()
+                HStack {
+                    Circle().fill(host.running ? Color.green : Color.gray).frame(width: 10, height: 10)
+                    Text(host.status).textSelection(.enabled)
+                }
+                Picker("Display quality", selection: $host.profile) {
+                    ForEach(DisplayProfile.allCases) { profile in
+                        Text(profile.rawValue).tag(profile)
+                    }
+                }
+                .disabled(host.running || host.busy)
+                Text("2.8K uses a 1400 × 990 HiDPI desktop. Panel refresh and streamed frames per second are separate.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Toggle("Stream Mac audio to tablet", isOn: $host.enableAudio)
+                    .disabled(host.running || host.busy)
+                Toggle("Enable tablet touch", isOn: $host.enableTouch)
+                    .disabled(host.running || host.busy)
+                if host.enableTouch && !host.accessibilityTrusted {
+                    Button("Request Accessibility permission") { host.requestAccessibility() }
+                    Text("Enable AndroidSideCar in System Settings → Privacy & Security → Accessibility.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let code = host.touchCode {
+                    Text("Tablet touch pairing code: \(code)")
+                        .font(.headline.monospacedDigit()).textSelection(.enabled)
+                }
+                HStack {
+                    Button("Start display") { Task { await host.start() } }
+                        .disabled(host.running || host.busy)
+                    Button("Stop") { Task { await host.stop() } }
+                        .disabled(!host.running || host.busy)
+                }
+                Text("Connect the tablet with a USB data cable, authorize USB debugging, and run adb reverse tcp:47821 tcp:47821. Open the AndroidSideCar viewer on the tablet.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("Arrange the tablet in System Settings → Displays after starting.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            .task {
+                if !autoStarted && ProcessInfo.processInfo.arguments.contains("--start") {
+                    autoStarted = true
+                    await host.start()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                host.refreshPermission()
+            }
+            .padding(24)
+            .frame(width: 480, alignment: .leading)
+        }
+        .windowResizability(.contentSize)
+    }
+}

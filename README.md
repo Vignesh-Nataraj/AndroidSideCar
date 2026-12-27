@@ -1,0 +1,89 @@
+<div align="center">
+  <img src="design/AndroidSideCar-mac.png" width="140" alt="AndroidSideCar paired display icon" />
+  <h1>AndroidSideCar</h1>
+  <p>Use an Android tablet as a USB extended display for your Mac.</p>
+</div>
+
+AndroidSideCar creates a virtual macOS display and streams it to an Android viewer over USB using ADB. It supports optional stereo system audio and paired touch input. The viewer is designed for an immersive landscape display, with floating glass-inspired controls.
+
+**Project status:** Experimental, under active testing on a OnePlus Pad Go 2. macOS virtual displays use undocumented APIs, and behavior may vary across OS versions and devices.
+
+## Features
+
+- Extended macOS desktop over USB with H.264 or HEVC video
+- 2× HiDPI mode with a 2800 × 1980 backing resolution
+- Multiple quality profiles, including a lower-resolution 120 fps target
+- Independent stereo audio stream with adaptive playback buffering
+- Paired touch input for clicking, dragging and two-finger scrolling
+- Android adaptive and themed launcher icons, with a matching macOS icon
+- Floating viewer controls with a blurred backdrop on Android 12 and newer
+
+## Requirements
+
+- macOS 14 or newer with Xcode command-line tools
+- Android tablet running Android 8.0 or newer, with a compatible video decoder
+- USB data cable, Android Developer options and USB debugging
+- JDK 17, Android SDK platform 34 and build tools, and Android platform-tools (`adb`)
+
+## Build and run
+
+From the repository root, set `ANDROID_HOME` if your Android SDK is not in the default location, and ensure `adb` is on your PATH.
+
+```sh
+./scripts/build-mac.sh
+./scripts/build-android.sh
+./scripts/start-usb.sh
+```
+
+The first Android build may download Gradle and dependencies. Authorize USB debugging on the tablet when prompted. The start script installs the debug APK, sets up USB forwarding and opens the apps.
+
+1. On the Mac, choose a **Display quality** profile. Enable **Stream Mac audio to tablet** if desired.
+2. Click **Start display**. Grant Screen Recording access in System Settings if requested, then quit and reopen the Mac app when macOS asks.
+3. In **System Settings → Displays**, arrange **AndroidSideCar Tablet** and move a window onto it.
+4. For touch, stop the display, enable **Enable tablet touch**, and grant Accessibility access when requested. Start the display again, then open the viewer's floating controls and choose **Pair touch**. Enter the code shown on the Mac.
+
+To stop, click **Stop** in the Mac app. You can also run `./scripts/stop-usb.sh` to stop the viewer and remove ADB forwarding. Removing the virtual display may move windows back to the Mac.
+
+## Display and audio behavior
+
+The default profile uses a 1400 × 990 logical desktop with a 2800 × 1980 HiDPI backing buffer and targets 40 video frames per second. macOS displays the logical size in Settings. The viewer requests a 120 Hz panel mode when supported. The 120 fps profile uses 1400 × 990 H.264. Actual frame rates depend on capture, encoding, decoding and device load.
+
+Audio is captured separately from video and played through the tablet's selected media output. The Mac may also play audio locally. Use tablet speakers instead of Bluetooth when measuring latency, and mute Mac speakers if you hear an echo. Capture and playback introduce measurable delay. Exact lip synchronization and zero-latency playback are not guaranteed.
+
+## Permissions and privacy
+
+- **Screen Recording** on the Mac is required for video and system audio capture.
+- **Accessibility** on the Mac is required only for paired touch input.
+- The Android viewer needs no microphone permission.
+- Touch pairing uses a session code and locks out after five failed attempts. Stop and start the display to generate a new code.
+- Video and audio listeners bind to Mac loopback ports 47821 and 47824. ADB reverse forwards them over USB. These streams are not authenticated against other local processes. Do not expose the ports to a network, and disable USB debugging when it is no longer needed.
+
+The private `CGVirtualDisplay` APIs may change in macOS updates and may prevent App Store distribution. See [Apple's ScreenCaptureKit guide](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos).
+
+## Development
+
+```sh
+cd mac
+swift test
+swift run DisplayProbe 120 2
+```
+
+The probe briefly creates and removes a virtual display. Host tests cover video encoding, PCM conversion, packet framing, loopback delivery and touch authorization.
+
+```sh
+cd android
+./gradlew assembleDebug
+```
+
+The Mac bundle is built at `mac/build/v0.7/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
+
+The shared icon is generated with `swift design/generate-icons.swift`. To regenerate the macOS icon afterward, run `iconutil -c icns design/AndroidSideCar.iconset -o design/AndroidSideCar.icns`.
+
+### Troubleshooting
+
+- Check `adb devices` and `adb reverse --list` if the viewer is waiting for the Mac.
+- Disconnect other Android devices before running the USB scripts.
+- Use `adb logcat -s AndroidSideCar` for viewer, decoder and audio timing diagnostics.
+- If a native-resolution profile is slow, try the lower-resolution profile.
+
+Wi-Fi streaming, automatic resolution changes and right-click gestures are not implemented.
