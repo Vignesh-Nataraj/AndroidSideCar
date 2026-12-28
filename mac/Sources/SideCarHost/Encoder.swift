@@ -7,6 +7,7 @@ final class VideoEncoder {
     private var session: VTCompressionSession?
     private var forceKeyFrame = true
     private var hevc = false
+    private var lastPresentationTime = CMTime.invalid
     private let flightLock = NSLock()
     private var inFlight = 0
 
@@ -16,27 +17,39 @@ final class VideoEncoder {
         flightLock.unlock()
     }
     var onPacket: ((Data) -> Void)?
+    var onFrameComplete: (() -> Void)?
 
     func start(width: Int, height: Int, fps: Int = 60, hevc: Bool = false, bitrate: Int = 12_000_000) throws {
         self.hevc = hevc
         var created: VTCompressionSession?
-        let status = VTCompressionSessionCreate(
+        func create(_ specification: CFDictionary?) -> OSStatus {
+            VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
-            codecType: hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264, encoderSpecification: nil,
+            codecType: hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264, encoderSpecification: specification,
             imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: { ref, _, status, _, sample in
                 guard let ref else { return }
                 let encoder = Unmanaged<VideoEncoder>.fromOpaque(ref).takeUnretainedValue()
                 encoder.finishFrame()
+                defer { encoder.onFrameComplete?() }
                 guard status == noErr, let sample, CMSampleBufferDataIsReady(sample) else { return }
                 encoder.handle(sample)
             },
             refcon: Unmanaged.passUnretained(self).toOpaque(), compressionSessionOut: &created)
+        }
+        let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
+        var status = create(hevc ? nil : lowLatency)
+        if status != noErr && !hevc {
+            created = nil
+            status = create(nil)
+        }
         guard status == noErr, let created else {
             throw HostError.message("VideoToolbox could not create an encoder (\(status)).")
         }
         session = created
         VTSessionSetProperty(created, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        VTSessionSetProperty(created, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+        VTSessionSetProperty(created, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
         VTSessionSetProperty(created, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(created, key: kVTCompressionPropertyKey_ProfileLevel, value: hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
         VTSessionSetProperty(created, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrate))
@@ -52,10 +65,12 @@ final class VideoEncoder {
     // Called on the capture queue.
     func requestKeyFrame() { forceKeyFrame = true }
 
-    func encode(_ image: CVImageBuffer, time: CMTime) {
-        guard let session else { return }
+    @discardableResult
+    func encode(_ image: CVImageBuffer, time: CMTime) -> Bool {
+        guard let session else { return false }
+        if lastPresentationTime.isValid && CMTimeCompare(time, lastPresentationTime) <= 0 { return false }
         flightLock.lock()
-        guard inFlight < 2 else { flightLock.unlock(); return }
+        guard inFlight < 2 else { flightLock.unlock(); return false }
         inFlight += 1
         flightLock.unlock()
         let properties: CFDictionary? = forceKeyFrame
@@ -63,7 +78,14 @@ final class VideoEncoder {
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: image,
             presentationTimeStamp: time, duration: .invalid, frameProperties: properties,
             sourceFrameRefcon: nil, infoFlagsOut: nil)
-        if status == noErr { forceKeyFrame = false } else { finishFrame() }
+        if status == noErr {
+            forceKeyFrame = false
+            lastPresentationTime = time
+            return true
+        } else {
+            finishFrame()
+            return false
+        }
     }
 
     func stop() {
@@ -72,6 +94,7 @@ final class VideoEncoder {
             VTCompressionSessionInvalidate(session)
         }
         session = nil
+        lastPresentationTime = .invalid
         forceKeyFrame = true
     }
 

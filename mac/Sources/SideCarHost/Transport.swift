@@ -23,10 +23,14 @@ final class USBServer {
     private var authenticated = false
     private var failedAttempts = 0
     private var waitingForKeyFrame = false
+    private var viewerPacesFrames = false
+    private var outstanding: Set<UInt64> = []
+    private var oldestUnacknowledged: UInt64?
     var onConnection: (() -> Void)?
     var onDisconnect: (() -> Void)?
     var onTouch: ((Data) -> Void)?
     var onKeyFrameRequest: (() -> Void)?
+    var onCapacityAvailable: (() -> Void)?
     var onStatus: ((String) -> Void)?
 
     init(port: UInt16 = 47821, pairingCode: String? = nil) {
@@ -54,6 +58,9 @@ final class USBServer {
             self.client = connection
             self.pending = 0
             self.waitingForKeyFrame = false
+            self.viewerPacesFrames = false
+            self.outstanding.removeAll()
+            self.oldestUnacknowledged = nil
             self.authenticated = false
             connection.stateUpdateHandler = { [weak self, weak connection] state in
                 guard let self, let connection, self.client === connection else { return }
@@ -91,7 +98,7 @@ final class USBServer {
             }
             let bytes = [UInt8](data)
             let length = bytes[1...4].reduce(0) { ($0 << 8) | Int($1) }
-            guard (1...64).contains(length), bytes[0] == 4 || bytes[0] == 5 || bytes[0] == 11 else {
+            guard (1...64).contains(length), bytes[0] == 4 || bytes[0] == 5 || bytes[0] == 11 || bytes[0] == 12 else {
                 self.disconnect(connection, status: "Invalid viewer input")
                 return
             }
@@ -114,6 +121,20 @@ final class USBServer {
                 if !valid { self.onDisconnect?() }
                 connection.send(content: Wire.packet(type: 6, payload: Data([valid ? 1 : 0])),
                                 completion: .contentProcessed { _ in })
+            } else if type == 12 {
+                guard data.count == 8 else {
+                    self.disconnect(connection, status: "Invalid video acknowledgement")
+                    return
+                }
+                let stamp = data.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+                if stamp == 0 {
+                    self.viewerPacesFrames = true
+                } else if self.viewerPacesFrames {
+                    let previousCount = self.outstanding.count
+                    self.outstanding = self.outstanding.filter { $0 > stamp }
+                    self.oldestUnacknowledged = self.outstanding.isEmpty ? nil : DispatchTime.now().uptimeNanoseconds
+                    if self.outstanding.count < previousCount { self.onCapacityAvailable?() }
+                }
             } else if type == 11 {
                 self.onKeyFrameRequest?()
             } else if self.authenticated {
@@ -121,6 +142,41 @@ final class USBServer {
             }
             self.receiveHeader(from: connection)
         }
+    }
+
+    // Called from the capture queue before encoding, so skipped frames never
+    // become dependencies of frames already sent to the decoder.
+    func canCaptureFrame() -> Bool {
+        queue.sync {
+            guard client != nil else { return false }
+            guard viewerPacesFrames else { return true }
+            let now = DispatchTime.now().uptimeNanoseconds
+            if let since = oldestUnacknowledged, now - since > 500_000_000 {
+                outstanding.removeAll()
+                oldestUnacknowledged = nil
+                waitingForKeyFrame = true
+                onKeyFrameRequest?()
+            }
+            return outstanding.count < 3
+        }
+    }
+
+    // Extract the microsecond presentation timestamp from a timed video packet.
+    private func videoStamp(_ data: Data) -> UInt64? {
+        let bytes = [UInt8](data.prefix(32))
+        guard bytes.count >= 13 else { return nil }
+        var start = 0
+        if bytes[0] == 1 || bytes[0] == 7 {
+            let size = bytes[1...4].reduce(0) { ($0 << 8) | Int($1) }
+            start = 5 + size
+        }
+        // The keyframe configuration can be larger than the prefix.
+        let header: Data
+        if start == 0 { header = data.prefix(13) }
+        else if start + 13 <= data.count { header = data.subdata(in: start..<(start + 13)) }
+        else { return nil }
+        guard header.count == 13, header.first == 9 else { return nil }
+        return header.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) } / 1000
     }
 
     func send(_ data: Data) {
@@ -142,6 +198,12 @@ final class USBServer {
             guard self.pending < 64 else {
                 self.disconnect(client, status: "Connection too slow. Reconnect the viewer.")
                 return
+            }
+            if video && self.viewerPacesFrames, let stamp = self.videoStamp(data) {
+                self.outstanding.insert(stamp)
+                if self.oldestUnacknowledged == nil {
+                    self.oldestUnacknowledged = DispatchTime.now().uptimeNanoseconds
+                }
             }
             self.pending += 1
             client.send(content: data, completion: .contentProcessed { [weak self, weak client] error in

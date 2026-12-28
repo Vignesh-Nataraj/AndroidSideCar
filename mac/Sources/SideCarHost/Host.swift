@@ -14,6 +14,8 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     let encoder = VideoEncoder()
     let queue = DispatchQueue(label: "sidecar.capture")
     private var lastImage: CVImageBuffer?
+    var canEncode: (() -> Bool)?
+    private var needsLatestFrame = false
     let audioQueue = DispatchQueue(label: "sidecar.audio")
     let audio = AudioCapture()
 
@@ -21,9 +23,17 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     func sendInitialFrame() {
         encoder.requestKeyFrame()
         if let lastImage {
-            encoder.encode(lastImage, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            needsLatestFrame = !encoder.encode(lastImage, time: CMClockGetTime(CMClockGetHostTimeClock()))
         }
     }
+
+    // Called on the capture queue when the viewer frees a slot. This also
+    // delivers the final change if the desktop became idle while we were busy.
+    func sendLatestIfNeeded() {
+        guard needsLatestFrame, let lastImage, canEncode?() != false else { return }
+        needsLatestFrame = !encoder.encode(lastImage, time: CMClockGetTime(CMClockGetHostTimeClock()))
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
         if type == .audio {
@@ -33,7 +43,15 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard type == .screen, sampleBuffer.isValid,
               let image = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastImage = image
-        encoder.encode(image, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        guard canEncode?() != false else {
+            needsLatestFrame = true
+            return
+        }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        let age = pts.isValid && pts.isNumeric ? CMTimeGetSeconds(CMTimeSubtract(now, pts)) : .infinity
+        let time = age.isFinite && age >= 0 && age < 1 ? pts : now
+        needsLatestFrame = !encoder.encode(image, time: time)
     }
 }
 
@@ -109,11 +127,20 @@ final class Host: ObservableObject {
                 server.onDisconnect = { touch.release() }
             }
             self.server = server
+            output.canEncode = { [weak server] in server?.canCaptureFrame() ?? false }
+            server.onCapacityAvailable = { [weak output] in
+                guard let output else { return }
+                output.queue.async { output.sendLatestIfNeeded() }
+            }
             server.onKeyFrameRequest = { [weak output] in
                 guard let output else { return }
                 output.queue.async { output.encoder.requestKeyFrame() }
             }
             output.encoder.onPacket = { [weak server] data in server?.send(data) }
+            output.encoder.onFrameComplete = { [weak output] in
+                guard let output else { return }
+                output.queue.async { output.sendLatestIfNeeded() }
+            }
             if enableAudio {
                 let audioServer = AudioServer()
                 self.audioServer = audioServer

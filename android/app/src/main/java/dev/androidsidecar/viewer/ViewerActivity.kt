@@ -436,6 +436,10 @@ private class ViewerConnection(
         }
     }
 
+    private fun acknowledgeFrame(stamp: Long) {
+        enqueue(12, ByteBuffer.allocate(8).putLong(stamp).array(), false)
+    }
+
     fun pair(code: String) {
         if (connected && code.length == 8 && code.all { it.isDigit() }) {
             enqueue(5, code.toByteArray(Charsets.UTF_8), true)
@@ -494,6 +498,7 @@ private class ViewerConnection(
                 var displaying = false
                 var videoClockOffset = Long.MAX_VALUE
                 var lastKeyFrameRequest = 0L
+                var paced = false
                 while (active.get()) {
                     val type = input.readUnsignedByte()
                     val length = input.readInt()
@@ -502,7 +507,7 @@ private class ViewerConnection(
                     input.readFully(data)
                     when (type) {
                         8 -> {
-                            require(data.size == 16 || data.size == 20 || data.size == 24) { "Invalid stream metadata" }
+                            require(data.size == 16 || data.size == 20 || data.size == 24 || data.size == 28) { "Invalid stream metadata" }
                             val fields = ByteBuffer.wrap(data)
                             val w = fields.int
                             val h = fields.int
@@ -510,6 +515,8 @@ private class ViewerConnection(
                             val hevc = fields.int == 1
                             val refresh = if (fields.hasRemaining()) fields.int else fps
                             val audioPort = if (fields.hasRemaining()) fields.int else 0
+                            paced = fields.hasRemaining() && fields.int == 1
+                            if (paced) acknowledgeFrame(0)
                             require(audioPort == 0 || audioPort == 47824)
                             if (audioPort != 0 && audioReceiver == null) {
                                 audioReceiver = AudioReceiver(audioPort).also { it.start() }
@@ -531,7 +538,11 @@ private class ViewerConnection(
                             val actual = spec.copy(hevc = hevc)
                             if (decoder == null || config == null || configType != type || !config.contentEquals(data)) {
                                 decoder?.close()
-                                val replacement = try { VideoDecoder(surface, data, actual) } catch (e: Exception) {
+                                val replacement = try {
+                                    VideoDecoder(surface, data, actual) { stamp ->
+                                        if (paced) acknowledgeFrame(stamp)
+                                    }
+                                } catch (e: Exception) {
                                     decoder = null
                                     throw e
                                 }
@@ -548,8 +559,9 @@ private class ViewerConnection(
                             val offset = now - captured
                             videoClockOffset = minOf(videoClockOffset, offset)
                             val extraDelay = offset - videoClockOffset
-                            if (extraDelay > 150_000_000L || decoder == null) {
-                                if (extraDelay > 150_000_000L) {
+                            if (extraDelay > 120_000_000L || decoder == null) {
+                                if (paced) acknowledgeFrame(captured / 1000)
+                                if (extraDelay > 120_000_000L) {
                                     decoder?.close()
                                     decoder = null
                                 }
@@ -631,7 +643,10 @@ private fun decoderCandidates(mime: String, width: Int, height: Int, fps: Int,
     }.sortedBy { if (Build.VERSION.SDK_INT >= 29 && it.isHardwareAccelerated) 0 else 1 }
 }
 
-private class VideoDecoder(surface: Surface, config: ByteArray, private val spec: VideoSpec) {
+private class VideoDecoder(
+    surface: Surface, config: ByteArray, private val spec: VideoSpec,
+    private val onConsumed: (Long) -> Unit
+) {
     private val mime = if (spec.hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
     private val codec: MediaCodec
     private val active = AtomicBoolean(true)
@@ -677,12 +692,23 @@ private class VideoDecoder(surface: Surface, config: ByteArray, private val spec
             var since = SystemClock.elapsedRealtime()
             try {
                 while (active.get()) {
-                    val index = codec.dequeueOutputBuffer(info, 10_000)
+                    var index = codec.dequeueOutputBuffer(info, 10_000)
                     if (index >= 0) {
+                        var stamp = info.presentationTimeUs
+                        // Release older decoded frames before submitting the newest one
+                        // to the display surface. The codec still receives every dependency.
+                        for (attempt in 0 until 4) {
+                            val next = codec.dequeueOutputBuffer(info, 0)
+                            if (next < 0) break
+                            codec.releaseOutputBuffer(index, false)
+                            index = next
+                            stamp = info.presentationTimeUs
+                        }
                         val offset = clockOffset
                         val stale = offset != Long.MIN_VALUE &&
-                            SystemClock.elapsedRealtimeNanos() - (info.presentationTimeUs * 1000 + offset) > 100_000_000L
+                            SystemClock.elapsedRealtimeNanos() - (stamp * 1000 + offset) > 80_000_000L
                         codec.releaseOutputBuffer(index, !stale)
+                        if (offset != Long.MIN_VALUE) onConsumed(stamp)
                         if (!stale) frames++
                     }
                     val now = SystemClock.elapsedRealtime()

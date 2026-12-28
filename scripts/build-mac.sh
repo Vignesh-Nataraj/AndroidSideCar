@@ -11,7 +11,10 @@ swift_build() {
 }
 swift_build -c release -debug-info-format none --product SideCarHost
 BIN="$(swift_build -c release --show-bin-path)"
-APP="$ROOT/mac/build/v0.7/AndroidSideCar.app"
+OUTPUT="$ROOT/mac/build/v0.8/AndroidSideCar.app"
+STAGING="$(mktemp -d "${TMPDIR:-/private/tmp}/sidecar-build.XXXXXX")"
+trap 'rm -rf "$STAGING"' EXIT
+APP="$STAGING/AndroidSideCar.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/design/AndroidSideCar.icns" "$APP/Contents/Resources/AndroidSideCar.icns"
 cp "$BIN/SideCarHost" "$APP/Contents/MacOS/AndroidSideCar"
@@ -19,14 +22,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.androidsidecar.host.v07</string>
-  <key>CFBundleName</key><string>AndroidSideCar v0.7</string>
-  <key>CFBundleDisplayName</key><string>AndroidSideCar v0.7</string>
+  <key>CFBundleIdentifier</key><string>dev.androidsidecar.host.v08</string>
+  <key>CFBundleName</key><string>AndroidSideCar v0.8</string>
+  <key>CFBundleDisplayName</key><string>AndroidSideCar v0.8</string>
   <key>CFBundleIconFile</key><string>AndroidSideCar</string>
   <key>CFBundleExecutable</key><string>AndroidSideCar</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.7.0</string>
-  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>0.8.0</string>
+  <key>CFBundleVersion</key><string>8</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSScreenCaptureUsageDescription</key><string>Stream the virtual display to your Android tablet.</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -34,5 +37,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 # File-provider folders can attach FinderInfo, which strict codesign rejects.
 xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
-codesign --force --sign - --identifier dev.androidsidecar.host.v07 "$APP"
-echo "Built $APP"
+codesign --force --sign - --identifier dev.androidsidecar.host.v08 "$APP"
+codesign --verify --strict "$APP"
+mkdir -p "$OUTPUT"
+ditto --norsrc --noextattr --noqtn "$APP" "$OUTPUT"
+xattr -d com.apple.FinderInfo "$OUTPUT" 2>/dev/null || true
+echo "Built $OUTPUT"

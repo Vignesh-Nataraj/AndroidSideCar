@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task { @MainActor in
             await Host.shared.stop()
+            await USBManager.shared.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct AndroidSideCarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var host = Host.shared
+    @StateObject private var usb = USBManager.shared
     @State private var autoStarted = false
     var body: some Scene {
         WindowGroup("AndroidSideCar") {
@@ -35,6 +37,19 @@ struct AndroidSideCarApp: App {
                 HStack {
                     Circle().fill(host.running ? Color.green : Color.gray).frame(width: 10, height: 10)
                     Text(host.status).textSelection(.enabled)
+                }
+                HStack {
+                    Image(systemName: "cable.connector")
+                    Text(usb.status).font(.callout).textSelection(.enabled)
+                }
+                .foregroundStyle(.secondary)
+                if usb.devices.count > 1 {
+                    Picker("USB tablet", selection: $usb.selectedID) {
+                        Text("Select a tablet").tag(nil as String?)
+                        ForEach(usb.devices) { device in
+                            Text("\(device.name) · \(device.id.suffix(4))").tag(Optional(device.id))
+                        }
+                    }
                 }
                 Picker("Display quality", selection: $host.profile) {
                     ForEach(DisplayProfile.allCases) { profile in
@@ -63,12 +78,13 @@ struct AndroidSideCarApp: App {
                     Button("Stop") { Task { await host.stop() } }
                         .disabled(!host.running || host.busy)
                 }
-                Text("Connect the tablet with a USB data cable, authorize USB debugging, and run adb reverse tcp:47821 tcp:47821. Open the AndroidSideCar viewer on the tablet.")
+                Text("Connect a tablet with USB debugging enabled. AndroidSideCar configures USB forwarding and opens the installed viewer automatically.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text("Arrange the tablet in System Settings → Displays after starting.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             .task {
+                usb.startMonitoring()
                 if !autoStarted && ProcessInfo.processInfo.arguments.contains("--start") {
                     autoStarted = true
                     await host.start()

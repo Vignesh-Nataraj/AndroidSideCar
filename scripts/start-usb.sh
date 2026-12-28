@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$HOME/Applications/AndroidSideCar v0.7.app"
+APP="$HOME/Applications/AndroidSideCar v0.8.app"
 if [[ ! -d "$APP" ]]; then
-  APP="$ROOT/mac/build/v0.7/AndroidSideCar.app"
+  APP="$ROOT/mac/build/v0.8/AndroidSideCar.app"
 fi
 APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 if command -v adb >/dev/null 2>&1; then
@@ -19,8 +19,5 @@ fi
 # adb rejects ambiguous, offline and unauthorized devices.
 "$ADB" get-state >/dev/null
 "$ADB" install -r "$APK"
-"$ADB" reverse tcp:47821 tcp:47821
-"$ADB" reverse tcp:47824 tcp:47824
 open "$APP"
-"$ADB" shell am start -n dev.androidsidecar.viewer/.ViewerActivity
-echo "Click Start display in AndroidSideCar on the Mac."
+echo "Click Start display on the Mac. The app manages USB forwarding."

@@ -35,18 +35,20 @@ From the repository root, set `ANDROID_HOME` if your Android SDK is not in the d
 ./scripts/start-usb.sh
 ```
 
-The first Android build may download Gradle and dependencies. Authorize USB debugging on the tablet when prompted. The start script installs the debug APK, sets up USB forwarding and opens the apps.
+The first Android build may download Gradle and dependencies. Authorize USB debugging on the tablet when prompted. The start script installs the debug APK and opens the apps. The Mac app discovers the USB tablet, configures ADB forwarding and opens the installed viewer automatically. Subsequent connections need no script.
 
 1. On the Mac, choose a **Display quality** profile. Enable **Stream Mac audio to tablet** if desired.
 2. Click **Start display**. Grant Screen Recording access in System Settings if requested, then quit and reopen the Mac app when macOS asks.
 3. In **System Settings → Displays**, arrange **AndroidSideCar Tablet** and move a window onto it.
 4. For touch, stop the display, enable **Enable tablet touch**, and grant Accessibility access when requested. Start the display again, then open the viewer's floating controls and choose **Pair touch**. Enter the code shown on the Mac.
 
-To stop, click **Stop** in the Mac app. You can also run `./scripts/stop-usb.sh` to stop the viewer and remove ADB forwarding. Removing the virtual display may move windows back to the Mac.
+To stop, click **Stop** in the Mac app. Quit the Mac app to release forwarding it created. You can also run `./scripts/stop-usb.sh` to stop the viewer. Removing the virtual display may move windows back to the Mac.
 
 ## Display and audio behavior
 
 The default profile uses a 1400 × 990 logical desktop with a 2800 × 1980 HiDPI backing buffer and targets 40 video frames per second. macOS displays the logical size in Settings. The viewer requests a 120 Hz panel mode when supported. The 120 fps profile uses 1400 × 990 H.264. Actual frame rates depend on capture, encoding, decoding and device load.
+
+For the shortest visual delay, select the 120 fps profile in the Mac app. The host limits frames in transit using viewer acknowledgements, and the viewer discards older decoded frames when a newer one is ready. USB forwarding is configured by the Mac app; no manual `adb reverse` command is needed. Capture, encoding and the tablet panel still introduce latency.
 
 Audio is captured separately from video and played through the tablet's selected media output. The Mac may also play audio locally. Use tablet speakers instead of Bluetooth when measuring latency, and mute Mac speakers if you hear an echo. Capture and playback introduce measurable delay. Exact lip synchronization and zero-latency playback are not guaranteed.
 
@@ -75,14 +77,14 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The Mac bundle is built at `mac/build/v0.7/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
+The Mac bundle is built at `mac/build/v0.8/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
 
 The shared icon is generated with `swift design/generate-icons.swift`. To regenerate the macOS icon afterward, run `iconutil -c icns design/AndroidSideCar.iconset -o design/AndroidSideCar.icns`.
 
 ### Troubleshooting
 
-- Check `adb devices` and `adb reverse --list` if the viewer is waiting for the Mac.
-- Disconnect other Android devices before running the USB scripts.
+- Check the USB status in the Mac app if the viewer is waiting for the Mac. Confirm USB debugging is authorized and platform-tools are installed.
+- If several USB tablets are connected, select one in the Mac app. The start script expects one connected device.
 - Use `adb logcat -s AndroidSideCar` for viewer, decoder and audio timing diagnostics.
 - If a native-resolution profile is slow, try the lower-resolution profile.
 
