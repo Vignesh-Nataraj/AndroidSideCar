@@ -40,7 +40,7 @@ The first Android build may download Gradle and dependencies. Authorize USB debu
 1. On the Mac, choose a **Display quality** profile. Enable **Stream Mac audio to tablet** if desired.
 2. Click **Start display**. Grant Screen Recording access in System Settings if requested, then quit and reopen the Mac app when macOS asks.
 3. In **System Settings → Displays**, arrange **AndroidSideCar Tablet** and move a window onto it.
-4. For touch, stop the display, enable **Enable tablet touch**, and grant Accessibility access when requested. Start the display again, then open the viewer's floating controls and choose **Pair touch**. Enter the code shown on the Mac.
+4. For touch, stop the display and enable **Enable tablet touch**. Choose **Open control settings**. In Privacy & Security, open **System & App Protection Override** on macOS 27.3 or newer, or **Accessibility** on earlier versions. Use + to add the running copy of AndroidSideCar if needed, then authorize it. If the app still shows permission as missing, quit and reopen it. Start the display, open the viewer's floating controls and choose **Pair touch**. Enter the code shown on the Mac.
 
 To stop, click **Stop** in the Mac app. Quit the Mac app to release forwarding it created. You can also run `./scripts/stop-usb.sh` to stop the viewer. Removing the virtual display may move windows back to the Mac.
 
@@ -55,7 +55,7 @@ Audio is captured separately from video and played through the tablet's selected
 ## Permissions and privacy
 
 - **Screen Recording** on the Mac is required for video and system audio capture.
-- **Accessibility** on the Mac is required only for paired touch input.
+- Mac control permission is required only for paired touch input. On macOS 27.3 and newer, it appears under **System & App Protection Override**. This permission can give an app broad control of your Mac. Review the options before granting it.
 - The Android viewer needs no microphone permission.
 - Touch pairing uses a session code and locks out after five failed attempts. Stop and start the display to generate a new code.
 - Video and audio listeners bind to Mac loopback ports 47821 and 47824. ADB reverse forwards them over USB. These streams are not authenticated against other local processes. Do not expose the ports to a network, and disable USB debugging when it is no longer needed.
@@ -77,7 +77,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The Mac bundle is built at `mac/build/v0.8/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
+The Mac bundle is built at `mac/build/v0.9/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
 
 The shared icon is generated with `swift design/generate-icons.swift`. To regenerate the macOS icon afterward, run `iconutil -c icns design/AndroidSideCar.iconset -o design/AndroidSideCar.icns`.
 
@@ -89,3 +89,5 @@ The shared icon is generated with `swift design/generate-icons.swift`. To regene
 - If a native-resolution profile is slow, try the lower-resolution profile.
 
 Wi-Fi streaming, automatic resolution changes and right-click gestures are not implemented.
+
+See the [feature ideas](docs/ROADMAP.md) for proposed improvements and priorities.

@@ -65,12 +65,26 @@ final class Host: ObservableObject {
     @Published var enableAudio = true
     @Published var enableTouch = false
     @Published var touchCode: String?
-    @Published var accessibilityTrusted = AXIsProcessTrusted()
+    @Published private(set) var touchPermissionGranted = CGPreflightPostEventAccess()
 
-    func refreshPermission() { accessibilityTrusted = AXIsProcessTrusted() }
-    func requestAccessibility() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        accessibilityTrusted = AXIsProcessTrustedWithOptions(options)
+    var controlSettingsName: String {
+        let split = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(split)
+            ? "System & App Protection Override" : "Accessibility"
+    }
+
+    func refreshPermission() { touchPermissionGranted = CGPreflightPostEventAccess() }
+
+    func openControlSettings() {
+        _ = CGRequestPostEventAccess()
+        refreshPermission()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealApp() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
     private var display: ASCVirtualDisplay?
     private var stream: SCStream?
@@ -89,8 +103,8 @@ final class Host: ObservableObject {
                 throw HostError.message("Allow Screen Recording in System Settings, then restart the app.")
             }
             refreshPermission()
-            guard !enableTouch || accessibilityTrusted else {
-                throw HostError.message("Grant Accessibility permission for touch, or turn touch off.")
+            guard !enableTouch || touchPermissionGranted else {
+                throw HostError.message("Allow control in \(controlSettingsName), or turn tablet touch off.")
             }
             status = "Creating virtual display"
             let selected = profile

@@ -63,10 +63,17 @@ struct AndroidSideCarApp: App {
                     .disabled(host.running || host.busy)
                 Toggle("Enable tablet touch", isOn: $host.enableTouch)
                     .disabled(host.running || host.busy)
-                if host.enableTouch && !host.accessibilityTrusted {
-                    Button("Request Accessibility permission") { host.requestAccessibility() }
-                    Text("Enable AndroidSideCar in System Settings → Privacy & Security → Accessibility.")
+                if host.enableTouch && !host.touchPermissionGranted {
+                    HStack {
+                        Button("Open control settings") { host.openControlSettings() }
+                        Button("Show this app in Finder") { host.revealApp() }
+                    }
+                    Text("In System Settings → Privacy & Security → \(host.controlSettingsName), use + to add this copy of AndroidSideCar and allow control. macOS may ask you to authenticate.")
                         .font(.callout).foregroundStyle(.secondary)
+                }
+                if host.enableTouch && host.touchPermissionGranted {
+                    Label("Touch control permission granted", systemImage: "checkmark.circle")
+                        .font(.callout).foregroundStyle(.green)
                 }
                 if let code = host.touchCode {
                     Text("Tablet touch pairing code: \(code)")
@@ -92,6 +99,12 @@ struct AndroidSideCarApp: App {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 host.refreshPermission()
+            }
+            .task {
+                while !Task.isCancelled {
+                    host.refreshPermission()
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
             }
             .padding(24)
             .frame(width: 480, alignment: .leading)
