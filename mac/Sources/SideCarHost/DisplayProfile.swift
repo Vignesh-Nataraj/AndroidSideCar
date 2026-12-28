@@ -33,9 +33,11 @@ enum DisplayProfile: String, CaseIterable, Identifiable {
         case .compatible60: return 0xA5C023
         }
     }
-    func metadata(audioPort: Int) -> Data {
+    func metadata(audioPort: Int, metrics: Bool = false) -> Data {
         var payload = Data()
-        for value in [1400 * scale, 990 * scale, fps, hevc ? 1 : 0, refresh, audioPort, 1] {
+        var values = [1400 * scale, 990 * scale, fps, hevc ? 1 : 0, refresh, audioPort, 1]
+        if metrics { values.append(1) }
+        for value in values {
             var number = UInt32(value).bigEndian
             withUnsafeBytes(of: &number) { payload.append(contentsOf: $0) }
         }

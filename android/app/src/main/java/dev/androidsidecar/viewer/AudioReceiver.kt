@@ -8,7 +8,8 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Independent stream with clock alignment and stale-packet rejection. */
-internal class AudioReceiver(private val port: Int, private val endpoint: WirelessEndpoint?) : Thread("sidecar-audio-receiver") {
+internal class AudioReceiver(private val port: Int, private val endpoint: WirelessEndpoint?,
+                             private val direct: DirectUsbBridge?) : Thread("sidecar-audio-receiver") {
     private val active = AtomicBoolean(true)
     @Volatile private var socket: Socket? = null
 
@@ -22,7 +23,7 @@ internal class AudioReceiver(private val port: Int, private val endpoint: Wirele
         while (active.get()) {
             var playback: AudioPlayback? = null
             try {
-                val stream = StreamConnection.open(endpoint, 2, port) { socket = it }
+                val stream = StreamConnection.open(endpoint, 2, port, direct) { socket = it }
                 val connection = stream.socket
                 connection.soTimeout = 3000
                 val input = DataInputStream(BufferedInputStream(stream.input))

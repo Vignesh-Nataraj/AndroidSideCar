@@ -17,6 +17,7 @@ final class USBServer {
     private let queue = DispatchQueue(label: "sidecar.usb")
     private let portNumber: UInt16
     private let pairingCode: String?
+    private let lowLatency: Bool
     private var listener: NWListener?
     private var client: NWConnection?
     private var pending = 0
@@ -32,10 +33,12 @@ final class USBServer {
     var onKeyFrameRequest: (() -> Void)?
     var onCapacityAvailable: (() -> Void)?
     var onStatus: ((String) -> Void)?
+    var onMetrics: ((String) -> Void)?
 
-    init(port: UInt16 = 47821, pairingCode: String? = nil) {
+    init(port: UInt16 = 47821, pairingCode: String? = nil, lowLatency: Bool = false) {
         self.portNumber = port
         self.pairingCode = pairingCode
+        self.lowLatency = lowLatency
     }
 
     func start() throws {
@@ -98,7 +101,7 @@ final class USBServer {
             }
             let bytes = [UInt8](data)
             let length = bytes[1...4].reduce(0) { ($0 << 8) | Int($1) }
-            guard (1...64).contains(length), bytes[0] == 4 || bytes[0] == 5 || bytes[0] == 11 || bytes[0] == 12 else {
+            guard (1...64).contains(length), [4, 5, 11, 12, 13, 15].contains(bytes[0]) else {
                 self.disconnect(connection, status: "Invalid viewer input")
                 return
             }
@@ -121,6 +124,25 @@ final class USBServer {
                 if !valid { self.onDisconnect?() }
                 connection.send(content: Wire.packet(type: 6, payload: Data([valid ? 1 : 0])),
                                 completion: .contentProcessed { _ in })
+            } else if type == 13 {
+                guard data.count == 8 else {
+                    self.disconnect(connection, status: "Invalid clock request"); return
+                }
+                var now = DispatchTime.now().uptimeNanoseconds.bigEndian
+                var reply = data
+                withUnsafeBytes(of: &now) { reply.append(contentsOf: $0) }
+                connection.send(content: Wire.packet(type: 14, payload: reply), completion: .contentProcessed { _ in })
+            } else if type == 15 {
+                guard data.count == 16 else {
+                    self.disconnect(connection, status: "Invalid latency report"); return
+                }
+                let values = stride(from: 0, to: 16, by: 4).map { i in
+                    data[i..<(i + 4)].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+                }
+                guard values[0] <= 5000, values[1] <= 5000, values[2] <= 1200 else {
+                    self.receiveHeader(from: connection); return
+                }
+                self.onMetrics?("Capture → surface ~\(values[1]) ms · USB RTT \(values[0]) ms · \(Double(values[2]) / 10) fps · dropped \(values[3])")
             } else if type == 12 {
                 guard data.count == 8 else {
                     self.disconnect(connection, status: "Invalid video acknowledgement")
@@ -157,7 +179,7 @@ final class USBServer {
                 waitingForKeyFrame = true
                 onKeyFrameRequest?()
             }
-            return outstanding.count < 3
+            return outstanding.count < (lowLatency ? 2 : 3)
         }
     }
 
@@ -185,7 +207,7 @@ final class USBServer {
             let keyFrame = data.first == 1 || data.first == 7
             let video = keyFrame || data.first == 9
             if video {
-                if self.pending >= 4 {
+                if self.pending >= (self.lowLatency ? 2 : 4) {
                     if !self.waitingForKeyFrame || keyFrame { self.onKeyFrameRequest?() }
                     self.waitingForKeyFrame = true
                     return

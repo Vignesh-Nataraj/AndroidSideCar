@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Turn your Android tablet into an extended Mac display with AndroidSideCar, an experimental open-source project.">
+  <meta name="theme-color" content="#101a30">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <title>AndroidSideCar — Your Mac, extended</title>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="assets/icon.png" alt="" width="38" height="38"> AndroidSideCar</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">Features</a>
+      <a href="#screens">Screenshots</a>
+      <a href="#start">Get started</a>
+      <a class="nav-source" href="https://github.com/Vignesh-Nataraj/AndroidSideCar">Source ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="hero-copy">
+        <span class="eyebrow"><i></i> OPEN SOURCE · EXPERIMENTAL</span>
+        <h1>Your Mac,<br><span>extended.</span></h1>
+        <p>Give your Android tablet a second life as an extra Mac display. Connect over USB or your local network and make room for your work.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/Vignesh-Nataraj/AndroidSideCar/releases/latest">Get the apps <span>↗</span></a>
+          <a class="secondary" href="https://github.com/Vignesh-Nataraj/AndroidSideCar">Explore source <span>↗</span></a>
+        </div>
+        <small>macOS 14+ · Android 8+ · Device compatibility varies</small>
+      </div>
+      <div class="hero-art" aria-label="Illustration of a Mac connected to an Android tablet" role="img">
+        <img src="assets/devices.svg" alt="">
+      </div>
+    </section>
+    <section id="features" class="wrap section">
+      <div class="section-heading"><span class="kicker">CAPABILITIES</span><h2>Built for a second screen</h2></div>
+      <div class="cards">
+        <article><span class="symbol">↔</span><h3>Extended desktop</h3><p>Arrange the virtual display in macOS Displays and move windows onto your tablet.</p></article>
+        <article><span class="symbol">ϟ</span><h3>Direct USB</h3><p>Accessory-mode USB carries video, audio and input with hardware encoding and a small frame queue.</p></article>
+        <article><span class="symbol">◉</span><h3>Flexible connections</h3><p>Use the automatic ADB fallback or encrypted Wi-Fi on a trusted local network.</p></article>
+        <article><span class="symbol">▥</span><h3>Quality profiles</h3><p>Choose a 2.8K HiDPI backing mode or a lower-resolution 120 fps target. Actual rates depend on hardware.</p></article>
+        <article><span class="symbol">♫</span><h3>Audio and touch</h3><p>Optionally stream stereo audio and pair tablet touch for clicks, drags and scrolling.</p></article>
+        <article><span class="symbol">⌁</span><h3>Live diagnostics</h3><p>Direct mode reports estimated capture-to-surface latency, USB round-trip time and output FPS.</p></article>
+      </div>
+    </section>
+    <section id="screens" class="wrap section">
+      <div class="section-heading"><span class="kicker">IN THE APP</span><h2>Meet the host and viewer</h2></div>
+      <div class="screens">
+        <figure><div class="screen-frame mac"><img src="assets/mac-host.jpg" alt="AndroidSideCar macOS host showing direct USB status and latency metrics"></div><figcaption><b>macOS host</b><span>Connection settings and live diagnostics</span></figcaption></figure>
+        <figure><div class="screen-frame android"><img src="assets/android-welcome.png" alt="AndroidSideCar Android viewer welcome screen with USB and Wi-Fi options"></div><figcaption><b>Android viewer</b><span>Connect over USB or Wi-Fi</span></figcaption></figure>
+      </div>
+    </section>
+    <section id="start" class="wrap section">
+      <div class="start-panel">
+        <div><span class="kicker">GET STARTED</span><h2>Connect in a few steps</h2>
+          <ol><li>Install the Mac host and Android viewer from Releases.</li><li>Allow Screen Recording on the Mac and connect a USB data cable.</li><li>Enable Direct USB, start the display and approve the accessory on Android.</li><li>Arrange the display in macOS System Settings → Displays.</li></ol>
+        </div>
+        <a class="primary" href="https://github.com/Vignesh-Nataraj/AndroidSideCar/releases/latest">Download v0.11 ↗</a>
+      </div>
+      <p class="note">Experimental software. The Mac download is for Apple Silicon and is ad-hoc signed. The Android APK is a debug build. Direct USB requires Android Open Accessory support. See the repository for build instructions and troubleshooting.</p>
+    </section>
+  </main>
+  <footer class="wrap"><span>AndroidSideCar · MIT licensed</span><a href="https://github.com/Vignesh-Nataraj/AndroidSideCar">GitHub repository ↗</a></footer>
+</body>
+</html>

@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$HOME/Applications/AndroidSideCar v0.10.app"
+APP="$HOME/Applications/AndroidSideCar v0.11.app"
 if [[ ! -d "$APP" ]]; then
-  APP="$ROOT/mac/build/v0.10/AndroidSideCar.app"
+  APP="$ROOT/mac/build/v0.11/AndroidSideCar.app"
 fi
 APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 if command -v adb >/dev/null 2>&1; then

@@ -18,9 +18,11 @@ struct AndroidSideCarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var host = Host.shared
     @StateObject private var usb = USBManager.shared
+    @StateObject private var directUSB = DirectUSBManager.shared
     @State private var autoStarted = false
     @State private var showTouchPrivacy = false
     @State private var showPrivacy = false
+    @State private var previousProfile: DisplayProfile = .nativeHighRefresh
     var body: some Scene {
         WindowGroup("AndroidSideCar") {
             VStack(alignment: .leading, spacing: 16) {
@@ -40,12 +42,42 @@ struct AndroidSideCarApp: App {
                     Circle().fill(host.running ? Color.green : Color.gray).frame(width: 10, height: 10)
                     Text(host.status).textSelection(.enabled)
                 }
-                HStack {
+                if !host.useDirectUSB { HStack {
                     Image(systemName: "cable.connector")
                     Text(usb.status).font(.callout).textSelection(.enabled)
                 }
-                .foregroundStyle(.secondary)
-                if usb.devices.count > 1 {
+                .foregroundStyle(.secondary) }
+                Toggle("Direct USB low latency mode", isOn: $host.useDirectUSB)
+                    .disabled(host.running || host.busy)
+                    .onChange(of: host.useDirectUSB) { enabled in
+                        Task {
+                            if enabled {
+                                previousProfile = host.profile
+                                host.profile = .fast120
+                                host.enableWireless = false
+                                await usb.shutdown()
+                                directUSB.monitorDevices()
+                            } else {
+                                host.profile = previousProfile
+                                directUSB.stopMonitoring()
+                                usb.startMonitoring()
+                            }
+                        }
+                    }
+                if host.useDirectUSB {
+                    Text(directUSB.status).font(.callout).foregroundStyle(.secondary)
+                    if !host.running {
+                        Picker("USB tablet", selection: $directUSB.selected) {
+                            Text("Select a tablet").tag(nil as UInt64?)
+                            ForEach(directUSB.devices) { device in
+                                Text(device.name).tag(Optional(device.id))
+                            }
+                        }
+                    }
+                    Text("Direct USB requires hardware encoding. Approve the accessory on the tablet when prompted.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if !host.useDirectUSB && usb.devices.count > 1 {
                     Picker("USB tablet", selection: $usb.selectedID) {
                         Text("Select a tablet").tag(nil as String?)
                         ForEach(usb.devices) { device in
@@ -64,7 +96,7 @@ struct AndroidSideCarApp: App {
                 Toggle("Stream Mac audio to tablet", isOn: $host.enableAudio)
                     .disabled(host.running || host.busy)
                 Toggle("Enable wireless connection", isOn: $host.enableWireless)
-                    .disabled(host.running || host.busy)
+                    .disabled(host.running || host.busy || host.useDirectUSB)
                 if host.enableWireless {
                     Text("Allows encrypted connections from your tablet on the local network. Share the session code only with your tablet.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -93,6 +125,10 @@ struct AndroidSideCarApp: App {
                     Text("Tablet touch pairing code: \(code)")
                         .font(.headline.monospacedDigit()).textSelection(.enabled)
                 }
+                if host.running {
+                    Label(host.latencySummary, systemImage: "speedometer")
+                        .font(.callout).textSelection(.enabled)
+                }
                 if let code = host.wirelessCode {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(host.wirelessStatus).font(.headline)
@@ -110,7 +146,7 @@ struct AndroidSideCarApp: App {
                 }
                 HStack {
                     Button("Start display") { Task { await host.start() } }
-                        .disabled(host.running || host.busy)
+                        .disabled(host.running || host.busy || (host.useDirectUSB && directUSB.selected == nil))
                     Button("Stop") { Task { await host.stop() } }
                         .disabled(!host.running || host.busy)
                 }

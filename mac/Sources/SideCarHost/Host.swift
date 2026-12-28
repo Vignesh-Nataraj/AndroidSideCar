@@ -65,6 +65,8 @@ final class Host: ObservableObject {
     @Published var enableAudio = true
     @Published var enableTouch = false
     @Published var enableWireless = false
+    @Published var useDirectUSB = false
+    @Published private(set) var latencySummary = "Waiting for viewer measurements"
     @Published var touchCode: String?
     @Published private(set) var wirelessCode: String?
     @Published private(set) var wirelessAddresses: [String] = []
@@ -113,6 +115,7 @@ final class Host: ObservableObject {
             }
             status = "Creating virtual display"
             let selected = profile
+            if useDirectUSB { await USBManager.shared.shutdown() }
             let display = try ASCVirtualDisplay(width: UInt(width), height: UInt(height),
                 scale: UInt(selected.scale), refreshRate: Double(selected.refresh), serialNumber: selected.serial)
             self.display = display
@@ -135,11 +138,17 @@ final class Host: ObservableObject {
             guard let target else { throw HostError.message("The virtual display did not appear in ScreenCaptureKit.") }
             let output = CaptureOutput()
             try output.encoder.start(width: width * selected.scale, height: height * selected.scale,
-                fps: selected.fps, hevc: selected.hevc, bitrate: selected.bitrate)
+                fps: selected.fps, hevc: selected.hevc, bitrate: selected.bitrate, requireHardware: useDirectUSB)
             self.output = output
             let code = enableTouch ? String(Int.random(in: 10_000_000...99_999_999)) : nil
             touchCode = code
-            let server = USBServer(pairingCode: code)
+            let server = USBServer(pairingCode: code, lowLatency: useDirectUSB)
+            server.onMetrics = { [weak self, weak server] summary in
+                Task { @MainActor in
+                    guard let self, self.server === server else { return }
+                    self.latencySummary = summary
+                }
+            }
             if enableTouch {
                 let touch = TouchInput(display: display.displayID)
                 server.onTouch = { touch.handle($0) }
@@ -166,7 +175,7 @@ final class Host: ObservableObject {
                 output.audio.onPacket = { [weak audioServer] data in audioServer?.send(data) }
                 try audioServer.start()
             }
-            let metadata = selected.metadata(audioPort: enableAudio ? 47824 : 0)
+            let metadata = selected.metadata(audioPort: enableAudio ? 47824 : 0, metrics: useDirectUSB)
             server.onConnection = { [weak output, weak server] in
                 server?.send(metadata)
                 guard let output else { return }
@@ -197,7 +206,7 @@ final class Host: ObservableObject {
             config.width = width * selected.scale
             config.height = height * selected.scale
             config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(selected.fps))
-            config.queueDepth = 3
+            config.queueDepth = useDirectUSB ? 2 : 3
             config.showsCursor = true
             config.pixelFormat = kCVPixelFormatType_32BGRA
             config.capturesAudio = enableAudio
@@ -212,6 +221,7 @@ final class Host: ObservableObject {
                 try stream.addStreamOutput(output, type: .audio, sampleHandlerQueue: output.audioQueue)
             }
             try await stream.startCapture()
+            if useDirectUSB { try await DirectUSBManager.shared.start() }
             running = true
         } catch {
             await cleanUp()
@@ -228,6 +238,7 @@ final class Host: ObservableObject {
     }
 
     private func cleanUp() async {
+        await DirectUSBManager.shared.stop()
         if let stream { try? await stream.stopCapture() }
         stream = nil
         if let output {
@@ -244,6 +255,8 @@ final class Host: ObservableObject {
         wirelessCode = nil
         wirelessAddresses = []
         wirelessStatus = ""
+        latencySummary = "Waiting for viewer measurements"
+        if !useDirectUSB { USBManager.shared.startMonitoring() }
         display = nil
         running = false
         touchCode = nil

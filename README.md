@@ -2,15 +2,25 @@
   <img src="design/AndroidSideCar-mac.png" width="140" alt="AndroidSideCar paired display icon" />
   <h1>AndroidSideCar</h1>
   <p>Use an Android tablet as an extended display for your Mac over USB or Wi-Fi.</p>
+  <p><a href="https://vignesh-nataraj.github.io/AndroidSideCar/">Project website</a> · <a href="https://github.com/Vignesh-Nataraj/AndroidSideCar/releases/latest">Download apps</a> · <a href="LICENSE">MIT license</a></p>
 </div>
 
-AndroidSideCar creates a virtual macOS display and streams it to an Android viewer over USB using ADB or over an encrypted local network connection. It supports optional stereo system audio and paired touch input. The viewer is designed for an immersive landscape display, with floating glass-inspired controls.
+AndroidSideCar creates a virtual macOS display and streams it to an Android viewer over direct USB accessory mode, USB using ADB, or an encrypted local network connection. It supports optional stereo system audio and paired touch input. The viewer is designed for an immersive landscape display, with floating glass-inspired controls.
 
 **Project status:** Experimental, under active testing on a OnePlus Pad Go 2. macOS virtual displays use undocumented APIs, and behavior may vary across OS versions and devices.
+
+## Screenshots
+
+| macOS host | Android viewer |
+| --- | --- |
+| ![Mac host showing a direct USB session and latency statistics](docs/assets/mac-host.jpg) | ![Android viewer welcome screen](docs/assets/android-welcome.png) |
+
+Download the Apple Silicon Mac app ZIP and Android debug APK from [Releases](https://github.com/Vignesh-Nataraj/AndroidSideCar/releases/latest). The Mac app is ad-hoc signed for local testing. The Android APK is a debug build intended for evaluation.
 
 ## Features
 
 - Extended macOS desktop over USB with H.264 or HEVC video
+- Direct USB accessory mode with hardware H.264 encoding, a two-frame in-flight limit, and live latency estimates
 - Optional encrypted Wi-Fi streaming with a fresh pairing code for each display session
 - 2× HiDPI mode with a 2800 × 1980 backing resolution
 - Multiple quality profiles, including a lower-resolution 120 fps target
@@ -23,7 +33,9 @@ AndroidSideCar creates a virtual macOS display and streams it to an Android view
 
 - macOS 14 or newer with Xcode command-line tools
 - Android tablet running Android 8.0 or newer, with a compatible video decoder
-- USB data cable, Android Developer options and USB debugging
+- USB data cable and Android Open Accessory support for direct USB mode
+- Android Developer options and USB debugging for APK installation or the ADB fallback
+- curl, make and Xcode command-line tools to build the bundled libusb dependency
 - JDK 17, Android SDK platform 34 and build tools, and Android platform-tools (`adb`)
 
 ## Build and run
@@ -36,7 +48,7 @@ From the repository root, set `ANDROID_HOME` if your Android SDK is not in the d
 ./scripts/start-usb.sh
 ```
 
-The first Android build may download Gradle and dependencies. Authorize USB debugging on the tablet when prompted. The start script installs the debug APK and opens the apps. The Mac app discovers the USB tablet, configures ADB forwarding and opens the installed viewer automatically. Subsequent connections need no script.
+The first Mac build downloads and builds the pinned libusb source. The first Android build may download Gradle and dependencies. Authorize USB debugging on the tablet when prompted. The start script installs the debug APK and opens the apps. The Mac app discovers the USB tablet, configures ADB forwarding and opens the installed viewer automatically. Subsequent connections need no script.
 
 1. On the Mac, choose a **Display quality** profile. Enable **Stream Mac audio to tablet** if desired.
 2. Click **Start display**. Grant Screen Recording access in System Settings if requested, then quit and reopen the Mac app when macOS asks.
@@ -44,6 +56,17 @@ The first Android build may download Gradle and dependencies. Authorize USB debu
 4. For touch, stop the display and enable **Enable tablet touch**. Choose **Open control settings**. In Privacy & Security, open **System & App Protection Override** on macOS 27.3 or newer, or **Accessibility** on earlier versions. Use + to add the running copy of AndroidSideCar if needed, then authorize it. If the app still shows permission as missing, quit and reopen it. Start the display, open the viewer's floating controls and choose **Pair touch**. Enter the code shown on the Mac.
 
 To stop, click **Stop** in the Mac app. Quit the Mac app to release forwarding it created. You can also run `./scripts/stop-usb.sh` to stop the viewer. Removing the virtual display may move windows back to the Mac.
+
+## Direct USB low latency mode
+
+1. Install the matching v0.11 Android viewer. ADB may be used for installation.
+2. Connect a USB data cable, enable **Direct USB low latency mode** on the Mac, and select the tablet.
+3. Click **Start display** and approve AndroidSideCar's USB accessory prompt on the tablet. Android may offer to open the app automatically.
+4. The Mac shows estimated capture-to-surface submission time, USB round-trip time, output frame rate and discarded frames while video changes.
+
+Direct mode uses Android Open Accessory bulk transfers through libusb and does not require ADB forwarding during streaming. The default direct profile targets 1400 × 990 at 120 fps with hardware H.264. You can select a HiDPI HEVC profile for higher resolution. Hardware encoding is required in this mode. The tablet and Mac must both support the requested rate, and actual refresh may be lower. The tablet may disconnect from ADB when it enters accessory mode. Unplug and reconnect the cable to return to normal USB mode. Some devices do not support accessory mode or may require approving USB accessories in Android settings. Use the ADB or Wi-Fi mode if accessory mode is unavailable.
+
+The timing estimate uses a round-trip clock exchange and ends when the decoder submits a frame to the Android surface. It excludes panel scanout and does not measure physical input-to-photon latency. USB RTT includes application scheduling. Direct USB is still a compressed software stream and requires screen capture permission.
 
 ## Connect over Wi-Fi
 
@@ -89,7 +112,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The Mac bundle is built at `mac/build/v0.10/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again.
+The Mac bundle is built at `mac/build/v0.11/AndroidSideCar.app` and the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The Mac bundle is ad-hoc signed for local testing. Rebuilding or changing the app identity may require granting permissions again. The bundled libusb library is distributed under LGPL 2.1 or later. Its license is in `licenses/libusb-COPYING` and its source is available from [libusb](https://github.com/libusb/libusb).
 
 The shared icon is generated with `swift design/generate-icons.swift`. To regenerate the macOS icon afterward, run `iconutil -c icns design/AndroidSideCar.iconset -o design/AndroidSideCar.icns`.
 
@@ -99,7 +122,12 @@ The shared icon is generated with `swift design/generate-icons.swift`. To regene
 - If several USB tablets are connected, select one in the Mac app. The start script expects one connected device.
 - Use `adb logcat -s AndroidSideCar` for viewer, decoder and audio timing diagnostics.
 - If a native-resolution profile is slow, try the lower-resolution profile.
+- If Direct USB stops reconnecting after the viewer is force-stopped, stop and start the display on the Mac, then choose **Direct USB** in the Android viewer. Unplug and reconnect the cable if the accessory is not detected.
 
 Automatic resolution changes and right-click gestures are not implemented.
 
 See the [feature ideas](docs/ROADMAP.md) for proposed improvements and priorities.
+
+## License
+
+AndroidSideCar's original code is available under the [MIT license](LICENSE). The bundled libusb dependency is distributed under LGPL-2.1-or-later. See [its license](licenses/libusb-COPYING) and [source](https://github.com/libusb/libusb). Apple and Android names and marks belong to their respective owners.

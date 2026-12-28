@@ -23,7 +23,13 @@ internal class StreamConnection private constructor(
     val socket: Socket, val input: InputStream, val output: OutputStream
 ) {
     companion object {
-        fun open(endpoint: WirelessEndpoint?, service: Byte, usbPort: Int, onSocket: (Socket) -> Unit): StreamConnection {
+        fun open(endpoint: WirelessEndpoint?, service: Byte, usbPort: Int,
+                 direct: DirectUsbBridge? = null, onSocket: (Socket) -> Unit): StreamConnection {
+            if (direct != null) {
+                val socket = direct.openChannel(service.toInt())
+                onSocket(socket)
+                return StreamConnection(socket, socket.getInputStream(), socket.getOutputStream())
+            }
             val socket = Socket()
             onSocket(socket)
             try {

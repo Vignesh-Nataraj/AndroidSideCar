@@ -19,7 +19,8 @@ final class VideoEncoder {
     var onPacket: ((Data) -> Void)?
     var onFrameComplete: (() -> Void)?
 
-    func start(width: Int, height: Int, fps: Int = 60, hevc: Bool = false, bitrate: Int = 12_000_000) throws {
+    func start(width: Int, height: Int, fps: Int = 60, hevc: Bool = false, bitrate: Int = 12_000_000,
+               requireHardware: Bool = false) throws {
         self.hevc = hevc
         var created: VTCompressionSession?
         func create(_ specification: CFDictionary?) -> OSStatus {
@@ -37,9 +38,12 @@ final class VideoEncoder {
             },
             refcon: Unmanaged.passUnretained(self).toOpaque(), compressionSessionOut: &created)
         }
-        let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
-        var status = create(hevc ? nil : lowLatency)
-        if status != noErr && !hevc {
+        var options: [String: Any] = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true]
+        if requireHardware { options[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String] = true }
+        let lowLatency = options as CFDictionary
+        let hardwareOnly = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true] as CFDictionary
+        var status = create(hevc ? (requireHardware ? hardwareOnly : nil) : lowLatency)
+        if status != noErr && !hevc && !requireHardware {
             created = nil
             status = create(nil)
         }

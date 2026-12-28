@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 500" fill="none">
+  <defs>
+    <radialGradient id="halo"><stop stop-color="#447caa" stop-opacity=".7"/><stop offset="1" stop-color="#263b67" stop-opacity="0"/></radialGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#b0bfd7"/><stop offset=".35" stop-color="#56657d"/><stop offset=".7" stop-color="#242c41"/><stop offset="1" stop-color="#8494aa"/></linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#305d9e"/><stop offset=".48" stop-color="#384b92"/><stop offset="1" stop-color="#112c52"/></linearGradient>
+    <linearGradient id="tablet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#55c9c6"/><stop offset=".42" stop-color="#287b9c"/><stop offset="1" stop-color="#173e70"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#d6e9ff" stop-opacity=".36"/><stop offset="1" stop-color="#9ab8fb" stop-opacity=".06"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="15"/></filter>
+    <clipPath id="macScreen"><rect x="55" y="93" width="390" height="250" rx="10"/></clipPath>
+    <clipPath id="tabScreen"><rect x="393" y="235" width="275" height="175" rx="9"/></clipPath>
+  </defs>
+  <ellipse cx="350" cy="251" rx="345" ry="245" fill="url(#halo)"/>
+  <g stroke="#8cb3f3" stroke-opacity=".13" stroke-width="1">
+    <path d="M22 379 338 479 695 363M22 401 338 501 695 385M55 368 371 469M88 356 404 459M122 345 438 448M155 335 472 437M189 324 505 426M222 313 539 415M255 302 572 404M289 291 606 393"/>
+    <path d="M70 394 379 292M118 409 427 307M166 424 475 322M214 439 523 337M262 454 571 352M310 469 619 367"/>
+  </g>
+  <ellipse cx="328" cy="414" rx="290" ry="23" fill="#020814" opacity=".65" filter="url(#shadow)"/>
+  <rect x="42" y="80" width="416" height="278" rx="20" fill="url(#metal)"/>
+  <rect x="45" y="83" width="410" height="272" rx="18" fill="#111a2a"/>
+  <rect x="55" y="93" width="390" height="250" rx="10" fill="url(#wall)"/>
+  <g clip-path="url(#macScreen)">
+    <path d="M-5 312Q120 135 247 226T504 128V363H-5Z" fill="#527ab0" opacity=".48"/>
+    <path d="M3 324Q160 181 292 260T516 194V367H3Z" fill="#59b2c2" opacity=".42"/>
+    <path d="M14 349Q179 225 290 291T516 227V368H14Z" fill="#152e62" opacity=".7"/>
+    <rect x="55" y="93" width="390" height="15" fill="#111e39" fill-opacity=".4"/>
+    <g fill="#d1e6ff" opacity=".65"><rect x="67" y="99" width="19" height="3" rx="1.5"/><rect x="93" y="99" width="26" height="3" rx="1.5"/><rect x="405" y="99" width="28" height="3" rx="1.5"/></g>
+    <rect x="80" y="129" width="206" height="151" rx="11" fill="#101e3b" fill-opacity=".65" stroke="#b5d5ff" stroke-opacity=".45"/>
+    <path d="M80 153H286" stroke="#a4bfff" stroke-opacity=".3"/>
+    <g><circle cx="93" cy="141" r="3" fill="#ff8585"/><circle cx="103" cy="141" r="3" fill="#f4c873"/><circle cx="113" cy="141" r="3" fill="#73d8a7"/></g>
+    <rect x="95" y="166" width="75" height="6" rx="3" fill="#a8c5ec" opacity=".8"/>
+    <rect x="95" y="179" width="113" height="4" rx="2" fill="#a8c5ec" opacity=".32"/>
+    <path d="M96 251 119 228 138 237 162 208 184 219 207 198 229 213 266 187" stroke="#76e6d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="304" y="140" width="104" height="85" rx="12" fill="url(#glass)" stroke="#b5d5ff" stroke-opacity=".4"/>
+    <g fill="#bdd6f3" opacity=".55"><rect x="317" y="153" width="52" height="5" rx="2.5"/><rect x="317" y="165" width="73" height="3" rx="1.5"/><rect x="317" y="174" width="62" height="3" rx="1.5"/></g>
+    <rect x="162" y="325" width="158" height="13" rx="6.5" fill="#c1d7fc" fill-opacity=".22"/>
+    <g fill="#b8e9ec" opacity=".8"><rect x="176" y="328" width="7" height="7" rx="2"/><rect x="190" y="328" width="7" height="7" rx="2"/><rect x="204" y="328" width="7" height="7" rx="2"/><rect x="218" y="328" width="7" height="7" rx="2"/><rect x="232" y="328" width="7" height="7" rx="2"/></g>
+  </g>
+  <circle cx="250" cy="87" r="2" fill="#3c4a5e"/>
+  <path d="M42 353H458L491 372Q495 380 478 383H22Q8 379 15 373L42 353Z" fill="url(#metal)" stroke="#8597b1" stroke-width="1.3"/>
+  <path d="M15 374H491Q488 384 473 385H32Q19 383 15 374Z" fill="#283348"/>
+  <path d="M183 354H305L316 362H173Z" fill="#354258" stroke="#9aabc4" stroke-opacity=".5"/>
+  <path d="M215 375H278" stroke="#adb9cc" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"/>
+  <path d="M351 205Q354 197 367 196H677Q690 197 691 211V433Q688 446 675 447H363Q350 445 350 431Z" fill="#030b1c" opacity=".5" filter="url(#shadow)"/>
+  <rect x="380" y="221" width="302" height="204" rx="17" fill="url(#metal)"/>
+  <rect x="383" y="224" width="296" height="198" rx="15" fill="#101828"/>
+  <rect x="393" y="235" width="275" height="175" rx="9" fill="url(#tablet)"/>
+  <g clip-path="url(#tabScreen)">
+    <path d="M366 388Q449 245 531 321T706 258V432H366Z" fill="#4bc6bd" opacity=".43"/>
+    <path d="M370 413Q470 303 552 350T705 299V434H370Z" fill="#173c78" opacity=".7"/>
+    <rect x="409" y="252" width="130" height="91" rx="9" fill="#183963" fill-opacity=".65" stroke="#b4f4ef" stroke-opacity=".5"/>
+    <g fill="#c8f4ed" opacity=".7"><rect x="419" y="262" width="47" height="4" rx="2"/><rect x="419" y="275" width="82" height="3" rx="1.5"/><rect x="419" y="284" width="99" height="3" rx="1.5"/><rect x="419" y="293" width="73" height="3" rx="1.5"/></g>
+    <path d="M417 324Q434 310 450 318T486 310T525 302" stroke="#8af2d6" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <circle cx="531" cy="229" r="2" fill="#546581"/>
+  <path d="M330 202Q360 176 394 200" stroke="#84e3d6" stroke-width="2" stroke-dasharray="4 6" stroke-linecap="round" opacity=".8"/>
+</svg>

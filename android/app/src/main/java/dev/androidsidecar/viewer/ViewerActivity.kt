@@ -15,6 +15,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.app.PendingIntent
+import android.hardware.usb.UsbAccessory
+import android.hardware.usb.UsbManager
 import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecList
@@ -61,6 +67,31 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
     private var resumed = false
     private var worker: ViewerConnection? = null
     private var wirelessEndpoint: WirelessEndpoint? = null
+    private var directBridge: DirectUsbBridge? = null
+    private var directRequested = false
+    private var destroyed = false
+    private val usbPermissionAction get() = packageName + ".USB_PERMISSION"
+    private val usbManager get() = getSystemService(Context.USB_SERVICE) as UsbManager
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                usbPermissionAction -> {
+                    val accessory = matchingAccessory()
+                    if (accessory != null && usbManager.hasPermission(accessory)) connectAccessory(accessory)
+                    else statusLabel.text = "USB accessory permission was denied."
+                }
+                UsbManager.ACTION_USB_ACCESSORY_DETACHED -> {
+                    if (directRequested && matchingAccessory() == null) {
+                        stopWorker()
+                        val old = directBridge
+                        directBridge = null
+                        old?.close()
+                        startIfReady()
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +118,68 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             topMargin = dp(16); marginEnd = dp(18)
         })
         setContentView(root)
+        val filter = IntentFilter(usbPermissionAction).apply { addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED) }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(usbReceiver, filter)
+        handleAccessoryIntent(intent)
         reportDisplayCapabilities()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAccessoryIntent(intent)
+    }
+
+    private fun matchingAccessory(): UsbAccessory? = usbManager.accessoryList?.firstOrNull {
+        it.manufacturer == "AndroidSideCar" && it.model == "AndroidSideCar" && it.version == "1"
+    }
+
+    private fun handleAccessoryIntent(intent: Intent) {
+        if (intent.action == UsbManager.ACTION_USB_ACCESSORY_ATTACHED) requestDirectUsb()
+    }
+
+    private fun requestDirectUsb() {
+        directRequested = true
+        wirelessEndpoint = null
+        stopWorker()
+        val accessory = matchingAccessory()
+        if (accessory == null) {
+            statusLabel.text = "Waiting for the Mac to start direct USB mode."
+        } else if (usbManager.hasPermission(accessory)) {
+            connectAccessory(accessory)
+        } else {
+            statusLabel.text = "Approve AndroidSideCar USB access on the tablet."
+            val intent = Intent(usbPermissionAction).setPackage(packageName)
+            val permission = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            usbManager.requestPermission(accessory, permission)
+        }
+    }
+
+    private fun connectAccessory(accessory: UsbAccessory) {
+        if (directBridge?.isOpen == true) { startIfReady(); return }
+        try {
+            directBridge = DirectUsbBridge(usbManager, accessory) {
+                mainHandler.post {
+                    if (!destroyed && directBridge?.isOpen == false) {
+                        directBridge = null
+                        stopWorker()
+                        startIfReady()
+                    }
+                }
+            }
+            startIfReady()
+        } catch (e: Exception) {
+            statusLabel.text = "Could not open USB accessory. Reconnect the cable."
+            android.util.Log.w("AndroidSideCar", "USB accessory open failed", e)
+        }
+    }
+
+    private fun leaveDirectUsb() {
+        directRequested = false
+        val old = directBridge
+        directBridge = null
+        old?.close()
     }
 
     private fun reportDisplayCapabilities() {
@@ -182,6 +274,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             setPadding(0, dp(14), 0, 0)
         })
         panelAction(stack, "Connect over Wi-Fi", true) { wirelessDialog() }
+        panelAction(stack, "Direct USB") { requestDirectUsb() }
         panelAction(stack, "Privacy") { privacyDialog() }
         waiting.addView(stack, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         root.addView(waiting, FrameLayout.LayoutParams(-1, -1))
@@ -225,6 +318,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                 } else if (!token.matches(Regex("[A-Za-z0-9_-]{43}"))) {
                     code.error = "Enter the complete 43 character code"
                 } else {
+                    leaveDirectUsb()
                     wirelessEndpoint = WirelessEndpoint(address, token)
                     dialog.dismiss()
                     stopWorker()
@@ -319,11 +413,12 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             panelAction(column, "Connection") {
                 dismissControls()
                 AlertDialog.Builder(this).setTitle("Connection")
-                    .setItems(arrayOf("Connect over Wi-Fi", "Use USB", "Privacy")) { _, which ->
+                    .setItems(arrayOf("Connect over Wi-Fi", "Direct USB", "USB (ADB fallback)", "Privacy")) { _, which ->
                         when (which) {
                             0 -> wirelessDialog()
-                            1 -> { wirelessEndpoint = null; stopWorker(); startIfReady() }
-                            2 -> privacyDialog()
+                            1 -> requestDirectUsb()
+                            2 -> { leaveDirectUsb(); wirelessEndpoint = null; stopWorker(); startIfReady() }
+                            3 -> privacyDialog()
                         }
                     }.show()
             }
@@ -425,6 +520,13 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        destroyed = true
+        unregisterReceiver(usbReceiver)
+        leaveDirectUsb()
+        super.onDestroy()
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         surface = holder.surface
         startIfReady()
@@ -439,8 +541,12 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
     private fun startIfReady() {
         val target = surface ?: return
         if (!resumed || worker != null || !target.isValid) return
+        if (directRequested && directBridge?.isOpen != true) {
+            statusLabel.text = "Waiting for direct USB accessory connection."
+            return
+        }
         lateinit var connection: ViewerConnection
-        connection = ViewerConnection(target, wirelessEndpoint, { text ->
+        connection = ViewerConnection(target, wirelessEndpoint, directBridge, { text ->
             runOnUiThread {
                 if (worker === connection) {
                     statusLabel.text = text.ifEmpty { "Connected" }
@@ -482,6 +588,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 private class ViewerConnection(
     private val surface: Surface,
     private val endpoint: WirelessEndpoint?,
+    private val direct: DirectUsbBridge?,
     private val status: (String) -> Unit,
     private val touchState: (Boolean, String) -> Unit,
     private val streamRate: (Int, Int) -> Unit
@@ -540,7 +647,7 @@ private class ViewerConnection(
             var writer: Thread? = null
             try {
                 status(if (endpoint == null) "Connecting to Mac over USB…" else "Connecting to Mac over Wi-Fi…")
-                val stream = StreamConnection.open(endpoint, 1, 47821) { socket = it }
+                val stream = StreamConnection.open(endpoint, 1, 47821, direct) { socket = it }
                 val connection = stream.socket
                 outgoing.clear()
                 connected = true
@@ -564,6 +671,8 @@ private class ViewerConnection(
                 var videoClockOffset = Long.MAX_VALUE
                 var lastKeyFrameRequest = 0L
                 var paced = false
+                var metricsEnabled = false
+                val metrics = StreamMetrics { type, payload -> enqueue(type, payload, false) }
                 while (active.get()) {
                     val type = input.readUnsignedByte()
                     val length = input.readInt()
@@ -572,7 +681,7 @@ private class ViewerConnection(
                     input.readFully(data)
                     when (type) {
                         8 -> {
-                            require(data.size == 16 || data.size == 20 || data.size == 24 || data.size == 28) { "Invalid stream metadata" }
+                            require(data.size in 16..32 && data.size % 4 == 0) { "Invalid stream metadata" }
                             val fields = ByteBuffer.wrap(data)
                             val w = fields.int
                             val h = fields.int
@@ -581,10 +690,12 @@ private class ViewerConnection(
                             val refresh = if (fields.hasRemaining()) fields.int else fps
                             val audioPort = if (fields.hasRemaining()) fields.int else 0
                             paced = fields.hasRemaining() && fields.int == 1
+                            metricsEnabled = fields.hasRemaining() && fields.int == 1
                             if (paced) acknowledgeFrame(0)
+                            if (metricsEnabled) metrics.ping()
                             require(audioPort == 0 || audioPort == 47824)
                             if (audioPort != 0 && audioReceiver == null) {
-                                audioReceiver = AudioReceiver(audioPort, endpoint).also { it.start() }
+                                audioReceiver = AudioReceiver(audioPort, endpoint, direct).also { it.start() }
                             }
                             val next = VideoSpec(w, h, fps, hevc, refresh)
                             require(next.width in 1..4096 && next.height in 1..4096 &&
@@ -604,8 +715,9 @@ private class ViewerConnection(
                             if (decoder == null || config == null || configType != type || !config.contentEquals(data)) {
                                 decoder?.close()
                                 val replacement = try {
-                                    VideoDecoder(surface, data, actual) { stamp ->
+                                    VideoDecoder(surface, data, actual) { stamp, discarded, rendered ->
                                         if (paced) acknowledgeFrame(stamp)
+                                        if (metricsEnabled) metrics.surface(stamp, discarded, rendered)
                                     }
                                 } catch (e: Exception) {
                                     decoder = null
@@ -617,6 +729,7 @@ private class ViewerConnection(
                             }
                         }
                         9 -> {
+                            if (metricsEnabled) metrics.ping()
                             require(data.size > 12)
                             val fields = ByteBuffer.wrap(data)
                             val captured = fields.long
@@ -665,6 +778,7 @@ private class ViewerConnection(
                             touchEnabled = data.size == 1 && data[0].toInt() == 1
                             touchState(touchEnabled, if (touchEnabled) "Touch paired" else "Pairing rejected. Check Mac settings and code.")
                         }
+                        14 -> if (metricsEnabled) metrics.pong(data)
                         else -> error("Unknown packet type")
                     }
                 }
@@ -711,7 +825,7 @@ private fun decoderCandidates(mime: String, width: Int, height: Int, fps: Int,
 
 private class VideoDecoder(
     surface: Surface, config: ByteArray, private val spec: VideoSpec,
-    private val onConsumed: (Long) -> Unit
+    private val onConsumed: (Long, Int, Boolean) -> Unit
 ) {
     private val mime = if (spec.hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
     private val codec: MediaCodec
@@ -761,12 +875,14 @@ private class VideoDecoder(
                     var index = codec.dequeueOutputBuffer(info, 10_000)
                     if (index >= 0) {
                         var stamp = info.presentationTimeUs
+                        var discarded = 0
                         // Release older decoded frames before submitting the newest one
                         // to the display surface. The codec still receives every dependency.
                         for (attempt in 0 until 4) {
                             val next = codec.dequeueOutputBuffer(info, 0)
                             if (next < 0) break
                             codec.releaseOutputBuffer(index, false)
+                            discarded++
                             index = next
                             stamp = info.presentationTimeUs
                         }
@@ -774,7 +890,7 @@ private class VideoDecoder(
                         val stale = offset != Long.MIN_VALUE &&
                             SystemClock.elapsedRealtimeNanos() - (stamp * 1000 + offset) > 80_000_000L
                         codec.releaseOutputBuffer(index, !stale)
-                        if (offset != Long.MIN_VALUE) onConsumed(stamp)
+                        if (offset != Long.MIN_VALUE) onConsumed(stamp, discarded, !stale)
                         if (!stale) frames++
                     }
                     val now = SystemClock.elapsedRealtime()
