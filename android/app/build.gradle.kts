@@ -6,8 +6,8 @@ android {
         applicationId = "dev.androidsidecar.viewer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 10
+        versionName = "0.10"
     }
     kotlinOptions { jvmTarget = "17" }
     compileOptions {

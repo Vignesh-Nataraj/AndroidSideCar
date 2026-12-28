@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SideCarTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#172552</item>
+        <item name="android:colorAccent">#72E5D4</item>
+        <item name="android:windowSplashScreenBackground">#172552</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+    </style>
+</resources>

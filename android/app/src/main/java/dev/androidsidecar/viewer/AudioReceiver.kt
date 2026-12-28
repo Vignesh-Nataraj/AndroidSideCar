@@ -4,13 +4,11 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.DataInputStream
-import java.net.InetSocketAddress
 import java.net.Socket
-import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Independent USB socket with clock alignment and stale-packet rejection. */
-internal class AudioReceiver(private val port: Int) : Thread("sidecar-audio-receiver") {
+/** Independent stream with clock alignment and stale-packet rejection. */
+internal class AudioReceiver(private val port: Int, private val endpoint: WirelessEndpoint?) : Thread("sidecar-audio-receiver") {
     private val active = AtomicBoolean(true)
     @Volatile private var socket: Socket? = null
 
@@ -24,18 +22,16 @@ internal class AudioReceiver(private val port: Int) : Thread("sidecar-audio-rece
         while (active.get()) {
             var playback: AudioPlayback? = null
             try {
-                val connection = Socket()
-                socket = connection
-                connection.tcpNoDelay = true
-                connection.connect(InetSocketAddress("127.0.0.1", port), 2000)
+                val stream = StreamConnection.open(endpoint, 2, port) { socket = it }
+                val connection = stream.socket
                 connection.soTimeout = 3000
-                val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
+                val input = DataInputStream(BufferedInputStream(stream.input))
                 val sent = SystemClock.elapsedRealtimeNanos()
-                connection.getOutputStream().write(0)
-                connection.getOutputStream().flush()
+                stream.output.write(0)
+                stream.output.flush()
                 val remote = input.readLong()
                 val received = SystemClock.elapsedRealtimeNanos()
-                require(received - sent < 250_000_000L) { "Audio clock handshake too slow" }
+                require(received - sent < (if (endpoint == null) 250_000_000L else 1_000_000_000L)) { "Audio clock handshake too slow" }
                 val offset = remote - (sent + (received - sent) / 2)
                 connection.soTimeout = 0
                 playback = AudioPlayback()

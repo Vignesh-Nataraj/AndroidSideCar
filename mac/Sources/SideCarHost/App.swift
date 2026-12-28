@@ -19,6 +19,8 @@ struct AndroidSideCarApp: App {
     @StateObject private var host = Host.shared
     @StateObject private var usb = USBManager.shared
     @State private var autoStarted = false
+    @State private var showTouchPrivacy = false
+    @State private var showPrivacy = false
     var body: some Scene {
         WindowGroup("AndroidSideCar") {
             VStack(alignment: .leading, spacing: 16) {
@@ -61,8 +63,20 @@ struct AndroidSideCarApp: App {
                     .font(.callout).foregroundStyle(.secondary)
                 Toggle("Stream Mac audio to tablet", isOn: $host.enableAudio)
                     .disabled(host.running || host.busy)
-                Toggle("Enable tablet touch", isOn: $host.enableTouch)
+                Toggle("Enable wireless connection", isOn: $host.enableWireless)
                     .disabled(host.running || host.busy)
+                if host.enableWireless {
+                    Text("Allows encrypted connections from your tablet on the local network. Share the session code only with your tablet.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Toggle("Enable tablet touch", isOn: Binding(
+                    get: { host.enableTouch },
+                    set: { value in
+                        if value { showTouchPrivacy = true } else { host.enableTouch = false }
+                    }
+                ))
+                    .disabled(host.running || host.busy)
+                Button("Privacy information") { showPrivacy = true }
                 if host.enableTouch && !host.touchPermissionGranted {
                     HStack {
                         Button("Open control settings") { host.openControlSettings() }
@@ -79,13 +93,28 @@ struct AndroidSideCarApp: App {
                     Text("Tablet touch pairing code: \(code)")
                         .font(.headline.monospacedDigit()).textSelection(.enabled)
                 }
+                if let code = host.wirelessCode {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(host.wirelessStatus).font(.headline)
+                        Text("Mac address: " + (host.wirelessAddresses.isEmpty
+                            ? "Check Network settings" : host.wirelessAddresses.joined(separator: ", ")))
+                            .textSelection(.enabled)
+                        Text(code).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        Button("Copy wireless code") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(code, forType: .string)
+                        }
+                        Text("Enter the address and code in the Android viewer. Copying puts the code on your system clipboard.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 HStack {
                     Button("Start display") { Task { await host.start() } }
                         .disabled(host.running || host.busy)
                     Button("Stop") { Task { await host.stop() } }
                         .disabled(!host.running || host.busy)
                 }
-                Text("Connect a tablet with USB debugging enabled. AndroidSideCar configures USB forwarding and opens the installed viewer automatically.")
+                Text("USB is configured automatically. For Wi-Fi, enable wireless, start the display, then enter the Mac address and session code in the tablet viewer.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text("Arrange the tablet in System Settings → Displays after starting.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -96,6 +125,17 @@ struct AndroidSideCarApp: App {
                     autoStarted = true
                     await host.start()
                 }
+            }
+            .alert("Enable tablet touch?", isPresented: $showTouchPrivacy) {
+                Button("Enable touch") { host.enableTouch = true }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Touch sends pointer events to your Mac after pairing. macOS control permission can grant broad access to other apps and data. AndroidSideCar uses it to post pointer events and does not save or publish touch events.")
+            }
+            .alert("Privacy", isPresented: $showPrivacy) {
+                Button("Done", role: .cancel) {}
+            } message: {
+                Text("Screen and optional audio are streamed directly to the tablet. AndroidSideCar does not save or publish screen content, audio, touch events or session codes. Wireless traffic is encrypted on your local network. Keep the session code private.")
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 host.refreshPermission()

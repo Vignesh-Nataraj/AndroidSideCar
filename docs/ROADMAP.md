@@ -17,7 +17,7 @@
   Provide a floating row for Escape, Command, Option, Control and common shortcuts while using the tablet.
 - **Stylus support**
   Explore pressure, hover and tilt where Android hardware exposes them. Application support on macOS would need investigation.
-- **Wireless mode**
+- **Wireless discovery**
   Explore local network discovery and encrypted, authenticated streaming. Keep USB available for predictable latency.
 - **Display presets**
   Remember resolution, refresh preference, audio routing and display placement per tablet. Provide clear controls for switching presets.

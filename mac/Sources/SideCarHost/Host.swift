@@ -64,7 +64,11 @@ final class Host: ObservableObject {
     @Published var profile: DisplayProfile = .nativeHighRefresh
     @Published var enableAudio = true
     @Published var enableTouch = false
+    @Published var enableWireless = false
     @Published var touchCode: String?
+    @Published private(set) var wirelessCode: String?
+    @Published private(set) var wirelessAddresses: [String] = []
+    @Published private(set) var wirelessStatus = ""
     @Published private(set) var touchPermissionGranted = CGPreflightPostEventAccess()
 
     var controlSettingsName: String {
@@ -91,6 +95,7 @@ final class Host: ObservableObject {
     private var output: CaptureOutput?
     private var server: USBServer?
     private var audioServer: AudioServer?
+    private var wirelessServer: WirelessServer?
     private let width = 1400
     private let height = 990
 
@@ -174,6 +179,20 @@ final class Host: ObservableObject {
                 }
             }
             try server.start()
+            if enableWireless {
+                let wireless = WirelessServer()
+                self.wirelessServer = wireless
+                wirelessCode = wireless.code
+                wirelessAddresses = WirelessServer.addresses()
+                wirelessStatus = "Starting wireless listener"
+                wireless.onStatus = { [weak self, weak wireless] status in
+                    Task { @MainActor in
+                        guard let self, self.wirelessServer === wireless else { return }
+                        self.wirelessStatus = status
+                    }
+                }
+                try wireless.start()
+            }
             let config = SCStreamConfiguration()
             config.width = width * selected.scale
             config.height = height * selected.scale
@@ -220,6 +239,11 @@ final class Host: ObservableObject {
         server = nil
         audioServer?.stop()
         audioServer = nil
+        wirelessServer?.stop()
+        wirelessServer = nil
+        wirelessCode = nil
+        wirelessAddresses = []
+        wirelessStatus = ""
         display = nil
         running = false
         touchCode = nil

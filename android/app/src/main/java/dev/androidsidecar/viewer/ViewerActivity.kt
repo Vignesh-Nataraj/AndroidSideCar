@@ -1,6 +1,7 @@
 package dev.androidsidecar.viewer
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -36,7 +37,6 @@ import android.widget.Toast
 import android.widget.TextView
 import java.io.BufferedInputStream
 import java.io.DataInputStream
-import java.net.InetSocketAddress
 import java.net.Socket
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
@@ -60,6 +60,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
     private var surface: Surface? = null
     private var resumed = false
     private var worker: ViewerConnection? = null
+    private var wirelessEndpoint: WirelessEndpoint? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -160,7 +161,11 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(172), dp(132)))
-        stack.addView(label("AndroidSideCar", 30f, Color.WHITE, true))
+        stack.addView(label("AndroidSideCar", 28f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            setAutoSizeTextTypeUniformWithConfiguration(16, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }, LinearLayout.LayoutParams(-1, -2))
         stack.addView(label("Your Mac, extended", 16f, 0xFFBBD4F4.toInt()).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(20))
@@ -172,12 +177,62 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         stack.addView(statusLabel)
-        stack.addView(label("Connect your tablet and start the Mac host.", 14f, 0xFFC2CFE4.toInt()).apply {
+        stack.addView(label("Connect to the Mac host over USB or Wi-Fi.", 14f, 0xFFC2CFE4.toInt()).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, 0)
         })
-        waiting.addView(stack, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        panelAction(stack, "Connect over Wi-Fi", true) { wirelessDialog() }
+        panelAction(stack, "Privacy") { privacyDialog() }
+        waiting.addView(stack, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         root.addView(waiting, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun privacyDialog() {
+        AlertDialog.Builder(this).setTitle("Privacy and touch")
+            .setMessage("AndroidSideCar streams your screen and optional audio directly between your Mac and tablet. " +
+                "The app does not save or publish your screen, audio, touch events or pairing codes. " +
+                "Touch requires Mac control permission and an explicit session pairing code. " +
+                "Wi-Fi sends encrypted traffic to the Mac on your local network. Keep the pairing code private.")
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun wirelessDialog() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        val host = EditText(this).apply {
+            hint = "Mac IP address"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        val code = EditText(this).apply {
+            hint = "Wireless pairing code"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        fields.addView(host)
+        fields.addView(code)
+        val dialog = AlertDialog.Builder(this).setTitle("Connect over Wi-Fi")
+            .setMessage("Enable wireless on your Mac, start the display, then enter its address and session code.")
+            .setView(fields).setNegativeButton("Cancel", null).setPositiveButton("Connect", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val address = host.text.toString().trim()
+                val token = code.text.toString().trim()
+                if (!address.matches(Regex("[A-Za-z0-9.:-]{1,253}"))) {
+                    host.error = "Enter the Mac address"
+                } else if (!token.matches(Regex("[A-Za-z0-9_-]{43}"))) {
+                    code.error = "Enter the complete 43 character code"
+                } else {
+                    wirelessEndpoint = WirelessEndpoint(address, token)
+                    dialog.dismiss()
+                    stopWorker()
+                    startIfReady()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun dismissControls() {
@@ -261,9 +316,20 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
                     dismissControls()
                 } else showControls(pairing = true)
             }
+            panelAction(column, "Connection") {
+                dismissControls()
+                AlertDialog.Builder(this).setTitle("Connection")
+                    .setItems(arrayOf("Connect over Wi-Fi", "Use USB", "Privacy")) { _, which ->
+                        when (which) {
+                            0 -> wirelessDialog()
+                            1 -> { wirelessEndpoint = null; stopWorker(); startIfReady() }
+                            2 -> privacyDialog()
+                        }
+                    }.show()
+            }
             panelAction(column, "Close") { dismissControls() }
         }
-        overlay.addView(glass, FrameLayout.LayoutParams(dp(320), dp(if (pairing) 280 else 252), Gravity.TOP or Gravity.END).apply {
+        overlay.addView(glass, FrameLayout.LayoutParams(dp(320), -2, Gravity.TOP or Gravity.END).apply {
             topMargin = dp(16); marginEnd = dp(18)
         })
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
@@ -374,7 +440,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
         val target = surface ?: return
         if (!resumed || worker != null || !target.isValid) return
         lateinit var connection: ViewerConnection
-        connection = ViewerConnection(target, { text ->
+        connection = ViewerConnection(target, wirelessEndpoint, { text ->
             runOnUiThread {
                 if (worker === connection) {
                     statusLabel.text = text.ifEmpty { "Connected" }
@@ -415,6 +481,7 @@ class ViewerActivity : Activity(), SurfaceHolder.Callback {
 
 private class ViewerConnection(
     private val surface: Surface,
+    private val endpoint: WirelessEndpoint?,
     private val status: (String) -> Unit,
     private val touchState: (Boolean, String) -> Unit,
     private val streamRate: (Int, Int) -> Unit
@@ -472,16 +539,14 @@ private class ViewerConnection(
             var audioReceiver: AudioReceiver? = null
             var writer: Thread? = null
             try {
-                status("Connecting to Mac over USB…")
-                val connection = Socket()
-                socket = connection
-                connection.tcpNoDelay = true
-                connection.connect(InetSocketAddress("127.0.0.1", 47821), 2000)
+                status(if (endpoint == null) "Connecting to Mac over USB…" else "Connecting to Mac over Wi-Fi…")
+                val stream = StreamConnection.open(endpoint, 1, 47821) { socket = it }
+                val connection = stream.socket
                 outgoing.clear()
                 connected = true
                 writer = Thread({
                     try {
-                        val output = DataOutputStream(connection.getOutputStream())
+                        val output = DataOutputStream(stream.output)
                         while (active.get() && !connection.isClosed) {
                             output.write(outgoing.takeFirst())
                             output.flush()
@@ -491,7 +556,7 @@ private class ViewerConnection(
                     }
                 }, "sidecar-input-writer")
                 writer.start()
-                val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
+                val input = DataInputStream(BufferedInputStream(stream.input))
                 var config: ByteArray? = null
                 var configType = 0
                 var spec = VideoSpec(1400, 990, 60, false)
@@ -519,7 +584,7 @@ private class ViewerConnection(
                             if (paced) acknowledgeFrame(0)
                             require(audioPort == 0 || audioPort == 47824)
                             if (audioPort != 0 && audioReceiver == null) {
-                                audioReceiver = AudioReceiver(audioPort).also { it.start() }
+                                audioReceiver = AudioReceiver(audioPort, endpoint).also { it.start() }
                             }
                             val next = VideoSpec(w, h, fps, hevc, refresh)
                             require(next.width in 1..4096 && next.height in 1..4096 &&
@@ -607,6 +672,7 @@ private class ViewerConnection(
                 if (active.get()) {
                     android.util.Log.w("AndroidSideCar", "Viewer connection failed", e)
                     status(if (e is UnsupportedVideoMode) "Video mode unsupported. Choose a lower mode on the Mac."
+                        else if (endpoint != null) "Wi-Fi connection failed. Check the Mac address, code and network permission."
                         else "Waiting for Mac. Check USB and start the host.")
                 }
             } finally {
